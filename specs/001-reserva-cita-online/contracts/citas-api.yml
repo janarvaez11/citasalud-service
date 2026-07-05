@@ -1,0 +1,436 @@
+openapi: 3.0.3
+
+info:
+  title: CitaSalud API
+  description: |
+    API REST para la reserva de citas médicas en línea 24/7.
+    Permite a los pacientes consultar médicos disponibles, ver franjas horarias
+    libres y confirmar reservas con notificación por WhatsApp.
+  version: 1.0.0
+  contact:
+    name: Equipo IntelligentIdea
+    email: sp.16.95@gmail.com
+
+servers:
+  - url: /api/v1
+    description: Servidor base del servicio
+
+tags:
+  - name: Medicos
+    description: Consulta de médicos disponibles para reserva en línea
+  - name: Disponibilidad
+    description: Consulta de franjas horarias disponibles
+  - name: Citas
+    description: Gestión de reservas de citas médicas
+
+paths:
+
+  /medicos:
+    get:
+      tags:
+        - Medicos
+      summary: Listar médicos disponibles para reserva en línea
+      description: |
+        Retorna la lista de médicos que aceptan reservas en línea.
+        Solo se incluyen médicos con disponibilidad activa.
+      operationId: listarMedicos
+      parameters:
+        - name: especialidad
+          in: query
+          required: false
+          description: Filtrar por especialidad médica (coincidencia parcial, sin distinción de mayúsculas)
+          schema:
+            type: string
+            example: "General"
+      responses:
+        '200':
+          description: Lista de médicos disponibles obtenida exitosamente
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MedicoResumen'
+              example:
+                - id: "550e8400-e29b-41d4-a716-446655440000"
+                  nombre: "Dra. Ana García López"
+                  especialidad: "Medicina General"
+                - id: "550e8400-e29b-41d4-a716-446655440001"
+                  nombre: "Dr. Carlos Pérez Ruiz"
+                  especialidad: "Pediatría"
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+
+  /medicos/{medicoId}/disponibilidad:
+    get:
+      tags:
+        - Disponibilidad
+      summary: Consultar franjas horarias disponibles de un médico
+      description: |
+        Retorna las franjas horarias con estado LIBRE para un médico en un rango de fechas.
+        Solo se retornan franjas futuras.
+      operationId: consultarDisponibilidad
+      parameters:
+        - name: medicoId
+          in: path
+          required: true
+          description: Identificador único del médico
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: fechaDesde
+          in: query
+          required: true
+          description: Fecha de inicio de la consulta (formato ISO 8601 YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+          example: "2026-07-15"
+        - name: fechaHasta
+          in: query
+          required: false
+          description: |
+            Fecha de fin de la consulta (formato ISO 8601 YYYY-MM-DD).
+            Si no se especifica, se consulta solo el día de `fechaDesde`.
+          schema:
+            type: string
+            format: date
+          example: "2026-07-21"
+      responses:
+        '200':
+          description: Franjas horarias disponibles obtenidas exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisponibilidadMedico'
+              example:
+                medicoId: "550e8400-e29b-41d4-a716-446655440000"
+                nombreMedico: "Dra. Ana García López"
+                franjas:
+                  - id: "660e8400-e29b-41d4-a716-446655440010"
+                    fechaHoraInicio: "2026-07-15T09:00:00"
+                    fechaHoraFin: "2026-07-15T09:20:00"
+                  - id: "660e8400-e29b-41d4-a716-446655440011"
+                    fechaHoraInicio: "2026-07-15T09:20:00"
+                    fechaHoraFin: "2026-07-15T09:40:00"
+        '404':
+          $ref: '#/components/responses/MedicoNoEncontrado'
+        '400':
+          $ref: '#/components/responses/ParametrosInvalidos'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+
+  /citas:
+    post:
+      tags:
+        - Citas
+      summary: Reservar una cita médica
+      description: |
+        Crea una reserva de cita para el paciente autenticado.
+        La franja seleccionada debe estar disponible (estado LIBRE).
+        Si la franja está ocupada, retorna 409 Conflict.
+        Tras confirmar, se envía notificación por WhatsApp al paciente.
+      operationId: reservarCita
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolicitudReservaCita'
+            example:
+              pacienteId: "770e8400-e29b-41d4-a716-446655440020"
+              medicoId: "550e8400-e29b-41d4-a716-446655440000"
+              franjaHorariaId: "660e8400-e29b-41d4-a716-446655440010"
+      responses:
+        '201':
+          description: Cita reservada y confirmada exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CitaConfirmada'
+              example:
+                id: "880e8400-e29b-41d4-a716-446655440030"
+                pacienteId: "770e8400-e29b-41d4-a716-446655440020"
+                medicoId: "550e8400-e29b-41d4-a716-446655440000"
+                nombreMedico: "Dra. Ana García López"
+                franjaHorariaId: "660e8400-e29b-41d4-a716-446655440010"
+                fechaHoraInicio: "2026-07-15T09:00:00"
+                fechaHoraFin: "2026-07-15T09:20:00"
+                estado: "CONFIRMADA"
+                fechaReserva: "2026-06-29T14:35:00Z"
+                notificacionWhatsAppEnviada: true
+        '400':
+          $ref: '#/components/responses/ParametrosInvalidos'
+        '404':
+          $ref: '#/components/responses/RecursoNoEncontrado'
+        '409':
+          description: La franja horaria ya no está disponible; se incluyen hasta 3 alternativas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorFranjaNoDisponible'
+              example:
+                codigo: "FRANJA_NO_DISPONIBLE"
+                mensaje: "La franja horaria seleccionada ya no está disponible. Por favor, elija otra franja."
+                detalle: "La franja 660e8400-e29b-41d4-a716-446655440010 tiene estado RESERVADA"
+                alternativasDisponibles:
+                  - id: "660e8400-e29b-41d4-a716-446655440011"
+                    fechaHoraInicio: "2026-07-15T09:40:00"
+                    fechaHoraFin: "2026-07-15T10:00:00"
+                  - id: "660e8400-e29b-41d4-a716-446655440012"
+                    fechaHoraInicio: "2026-07-15T10:00:00"
+                    fechaHoraFin: "2026-07-15T10:20:00"
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+
+  /citas/{citaId}:
+    get:
+      tags:
+        - Citas
+      summary: Consultar detalles de una cita
+      description: Retorna los detalles completos de una cita por su identificador.
+      operationId: consultarCita
+      parameters:
+        - name: citaId
+          in: path
+          required: true
+          description: Identificador único de la cita
+          schema:
+            type: string
+            format: uuid
+          example: "880e8400-e29b-41d4-a716-446655440030"
+      responses:
+        '200':
+          description: Detalles de la cita obtenidos exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CitaConfirmada'
+        '404':
+          $ref: '#/components/responses/CitaNoEncontrada'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+
+components:
+
+  schemas:
+
+    MedicoResumen:
+      type: object
+      required:
+        - id
+        - nombre
+        - especialidad
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador único del médico
+        nombre:
+          type: string
+          maxLength: 200
+          description: Nombre completo del médico
+        especialidad:
+          type: string
+          maxLength: 100
+          description: Especialidad médica
+
+    FranjaHorariaDisponible:
+      type: object
+      required:
+        - id
+        - fechaHoraInicio
+        - fechaHoraFin
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador único de la franja horaria
+        fechaHoraInicio:
+          type: string
+          format: date-time
+          description: Inicio de la franja (ISO 8601, sin zona horaria — hora local del consultorio)
+        fechaHoraFin:
+          type: string
+          format: date-time
+          description: Fin de la franja (ISO 8601, sin zona horaria — hora local del consultorio)
+
+    DisponibilidadMedico:
+      type: object
+      required:
+        - medicoId
+        - nombreMedico
+        - franjas
+      properties:
+        medicoId:
+          type: string
+          format: uuid
+          description: Identificador del médico consultado
+        nombreMedico:
+          type: string
+          description: Nombre completo del médico
+        franjas:
+          type: array
+          description: Lista de franjas horarias disponibles (estado LIBRE) ordenadas cronológicamente
+          items:
+            $ref: '#/components/schemas/FranjaHorariaDisponible'
+
+    SolicitudReservaCita:
+      type: object
+      required:
+        - pacienteId
+        - medicoId
+        - franjaHorariaId
+      properties:
+        pacienteId:
+          type: string
+          format: uuid
+          description: Identificador del paciente que realiza la reserva
+        medicoId:
+          type: string
+          format: uuid
+          description: Identificador del médico seleccionado
+        franjaHorariaId:
+          type: string
+          format: uuid
+          description: Identificador de la franja horaria a reservar
+
+    CitaConfirmada:
+      type: object
+      required:
+        - id
+        - pacienteId
+        - medicoId
+        - nombreMedico
+        - franjaHorariaId
+        - fechaHoraInicio
+        - fechaHoraFin
+        - estado
+        - fechaReserva
+        - notificacionWhatsAppEnviada
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador único de la cita
+        pacienteId:
+          type: string
+          format: uuid
+          description: Identificador del paciente
+        medicoId:
+          type: string
+          format: uuid
+          description: Identificador del médico
+        nombreMedico:
+          type: string
+          description: Nombre completo del médico
+        franjaHorariaId:
+          type: string
+          format: uuid
+          description: Identificador de la franja horaria reservada
+        fechaHoraInicio:
+          type: string
+          format: date-time
+          description: Inicio de la cita
+        fechaHoraFin:
+          type: string
+          format: date-time
+          description: Fin de la cita
+        estado:
+          type: string
+          enum:
+            - CONFIRMADA
+            - CANCELADA
+          description: Estado actual de la cita
+        fechaReserva:
+          type: string
+          format: date-time
+          description: Momento en que se realizó la reserva (UTC)
+        notificacionWhatsAppEnviada:
+          type: boolean
+          description: Indica si la confirmación fue enviada por WhatsApp
+
+    ErrorRespuesta:
+      type: object
+      required:
+        - codigo
+        - mensaje
+      properties:
+        codigo:
+          type: string
+          description: Código de error de negocio
+          example: "FRANJA_NO_DISPONIBLE"
+        mensaje:
+          type: string
+          description: Mensaje legible para el usuario
+          example: "La franja horaria seleccionada ya no está disponible."
+        detalle:
+          type: string
+          description: Información técnica adicional (opcional, para depuración)
+
+    ErrorFranjaNoDisponible:
+      allOf:
+        - $ref: '#/components/schemas/ErrorRespuesta'
+        - type: object
+          properties:
+            alternativasDisponibles:
+              type: array
+              description: >
+                Hasta 3 franjas horarias libres del mismo médico, ordenadas por proximidad
+                temporal a la franja solicitada. Puede ser una lista vacía si no hay alternativas.
+              maxItems: 3
+              items:
+                $ref: '#/components/schemas/FranjaHorariaDisponible'
+
+  responses:
+
+    ParametrosInvalidos:
+      description: Los parámetros de la solicitud son inválidos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorRespuesta'
+          example:
+            codigo: "PARAMETROS_INVALIDOS"
+            mensaje: "Los datos de la solicitud no son válidos."
+
+    MedicoNoEncontrado:
+      description: El médico especificado no existe
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorRespuesta'
+          example:
+            codigo: "MEDICO_NO_ENCONTRADO"
+            mensaje: "No se encontró el médico especificado."
+
+    RecursoNoEncontrado:
+      description: El recurso especificado no existe
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorRespuesta'
+          example:
+            codigo: "RECURSO_NO_ENCONTRADO"
+            mensaje: "El recurso solicitado no existe."
+
+    CitaNoEncontrada:
+      description: La cita especificada no existe
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorRespuesta'
+          example:
+            codigo: "CITA_NO_ENCONTRADA"
+            mensaje: "No se encontró la cita especificada."
+
+    ErrorInterno:
+      description: Error interno del servidor
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorRespuesta'
+          example:
+            codigo: "ERROR_INTERNO"
+            mensaje: "Ha ocurrido un error interno. Por favor, intente nuevamente."

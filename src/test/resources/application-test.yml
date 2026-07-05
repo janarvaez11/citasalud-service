@@ -1,0 +1,31 @@
+spring:
+  datasource:
+    # URL de fallback para evitar que DataSourceAutoConfiguration evalúe condiciones
+    # de embedded DB (que chequean Docker) cuando no hay contenedor disponible.
+    # @DynamicPropertySource en TestContainersConfig sobrescribe estos valores
+    # cuando Docker sí está disponible.
+    url: "jdbc:postgresql://localhost:5432/citasalud_test"
+    username: "test"
+    password: "test"
+  flyway:
+    locations: classpath:db/migration,classpath:db/data,classpath:db
+
+management:
+  endpoint:
+    health:
+      # En producción se mantiene "when-authorized" (application.yml); aquí se expone siempre
+      # el detalle por componente para poder verificar en RF-008 que la dependencia crítica
+      # (Postgres) también está lista, no solo que el proceso responde.
+      show-details: always
+
+notificacion:
+  whatsapp:
+    url: http://localhost:${wiremock.server.port:8089}/whatsapp
+    reintentos:
+      max: 2
+    reintento:
+      espera:
+        ms: 100
+  reintento:
+    intervalo:
+      ms: 600000

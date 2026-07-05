@@ -1,0 +1,137 @@
+{
+  "proyecto": "citasalud-service",
+  "version": "0.0.1-SNAPSHOT",
+  "fecha": "2026-07-05",
+  "commit": "N/A (el directorio no es un repositorio git: 'git rev-parse HEAD' devuelve 'fatal: not a git repository (or any of the parent directories): .git')",
+  "tests": {
+    "comando": ".\\gradlew.bat clean test jacocoTestReport --no-daemon (adicionalmente .\\gradlew.bat jacocoTestCoverageVerification --no-daemon, BUILD SUCCESSFUL en ambos). Docker daemon confirmado activo (docker info) antes de correr la suite.",
+    "passed": 50,
+    "total": 50,
+    "coverage": 96.2,
+    "coverage_fuente": "build/reports/jacoco/test/jacocoTestReport.xml - counter LINE a nivel <report> (raiz, tras cerrar todos los <package>): missed=13 covered=330 -> 330/343 = 96.2%. INSTRUCTION global: missed=45 covered=1216 -> 96.4%. Verificado ademas clase por clase (excluyendo DTOs/api generado/config/entity JPA segun build.gradle:135-147): 100% LINE en cada clase con codigo ejecutable. gradlew jacocoTestCoverageVerification (umbral 80% global + 80% por clase) paso sin violaciones."
+  },
+  "security": {
+    "fuente": "Semgrep CLI 1.168.0 (--config=p/java --config=p/security-audit --config=p/owasp-top-ten --config=p/secrets sobre src/main/java, 36 archivos, 100 reglas, 0 errores, 0 findings) + grep de secretos + revision manual de controllers/build.gradle. El MCP de Semgrep (uvx semgrep-mcp, configurado en .mcp.json) sigue sin exponer tools invocables (semgrep_scan/security_check) en esta sesion -- esta deprecado segun su propia herramienta mcp__semgrep__deprecation_notice, que recomienda migrar a 'semgrep mcp'. Documentado explicitamente, no se asumio '0 criticas' sin escanear: se uso el CLI del mismo motor como evidencia sustituta real.",
+    "critical": 0,
+    "high": 0,
+    "secrets": 0,
+    "hallazgos": [
+      {
+        "severidad": "low",
+        "archivo": "src/main/resources/application.yml",
+        "linea": 7,
+        "descripcion": "password: ${DB_PASSWORD:citasalud} -- no es un secreto hardcodeado (se resuelve por variable de entorno), pero el valor de fallback es debil y predecible (igual al username por defecto). Informativo, no bloquea."
+      },
+      {
+        "severidad": "info",
+        "archivo": "build.gradle",
+        "linea": 0,
+        "descripcion": "No existe spring-boot-starter-security en el proyecto; ningun endpoint REST tiene autenticacion/autorizacion. Consistente con spec.md linea 126 (Supuestos: 'autenticacion y perfil previos estan fuera del alcance de esta historia'). Informativo, no bloqueante."
+      },
+      {
+        "severidad": "info",
+        "archivo": "src/main/java/org/ups/citasalud/interfaces/rest/CitasController.java",
+        "linea": 30,
+        "descripcion": "Endpoint POST /citas sin autenticacion/autorizacion. Fuera de alcance segun spec.md."
+      },
+      {
+        "severidad": "info",
+        "archivo": "src/main/java/org/ups/citasalud/interfaces/rest/CitasController.java",
+        "linea": 40,
+        "descripcion": "Endpoint GET /citas/{id} sin autenticacion/autorizacion. Fuera de alcance segun spec.md."
+      },
+      {
+        "severidad": "info",
+        "archivo": "src/main/java/org/ups/citasalud/interfaces/rest/MedicosController.java",
+        "linea": 22,
+        "descripcion": "Endpoint GET /medicos sin autenticacion/autorizacion. Fuera de alcance segun spec.md."
+      },
+      {
+        "severidad": "info",
+        "archivo": "src/main/java/org/ups/citasalud/interfaces/rest/DisponibilidadController.java",
+        "linea": 25,
+        "descripcion": "Endpoint GET /disponibilidad sin autenticacion/autorizacion. Fuera de alcance segun spec.md."
+      }
+    ]
+  },
+  "spec": "specs/001-reserva-cita-online/spec.md",
+  "criteria": [
+    {
+      "id": "RF-001",
+      "fuente": "spec.md - RF-001 (consultar lista de medicos disponibles)",
+      "status": "cumple",
+      "evidencia": "ListarMedicosUseCaseTest.java (2 tests PASARON) + MedicosControllerTest.java:29-56 (nivel HTTP/controlador)."
+    },
+    {
+      "id": "RF-002",
+      "fuente": "spec.md - RF-002 (mostrar franjas horarias disponibles de un medico para una fecha)",
+      "status": "cumple",
+      "evidencia": "ConsultarDisponibilidadUseCaseTest.java:41-62 PASO + escenario Cucumber 'Solo se muestran franjas LIBRE' (reserva-cita.feature:25-29) PASA."
+    },
+    {
+      "id": "RF-003",
+      "fuente": "spec.md - RF-003 (seleccionar medico, fecha y franja y confirmar la reserva)",
+      "status": "cumple",
+      "evidencia": "ReservarCitaUseCaseTest.java:46-74 PASO + escenario Cucumber 'Reserva exitosa de franja disponible' (reserva-cita.feature:8-14) PASA end-to-end (HTTP 201)."
+    },
+    {
+      "id": "RF-004",
+      "fuente": "spec.md - RF-004 (registrar la cita e impedir que la franja sea reservada por otro paciente)",
+      "status": "cumple",
+      "evidencia": "CitaRepositorioJpaTest.java:70-98 PASA contra Postgres real via Testcontainers: indice unico parcial 'uq_franja_activa' (V1__crear_esquema_inicial.sql:44) traduce la violacion de BD a FranjaNoDisponibleException. Respaldado por ReservarCitaUseCaseTest.java:91-116."
+    },
+    {
+      "id": "RF-005",
+      "fuente": "spec.md - RF-005 (notificacion de confirmacion por WhatsApp inmediatamente tras confirmar)",
+      "status": "cumple",
+      "evidencia": "WhatsAppNotificacionClienteTest.java:64-72 (POST real via WireMock) PASO + ReservarCitaUseCaseTest.java:70 (verify(notificacionServicio).enviarConfirmacion(...)) PASO."
+    },
+    {
+      "id": "RF-006",
+      "fuente": "spec.md - RF-006 (marcar como no disponible cualquier franja ya reservada o bloqueada)",
+      "status": "cumple",
+      "evidencia": "FranjaHorariaTest.java PASO (RESERVADA/BLOQUEADA lanzan FranjaNoDisponibleException) + ReservarCitaUseCaseTest.java:73 (verify actualizarEstado(franjaId, RESERVADA)) PASO."
+    },
+    {
+      "id": "RF-007",
+      "fuente": "spec.md - RF-007 (HTTP 409 con hasta 3 alternativas ordenadas por proximidad en alternativasDisponibles)",
+      "status": "cumple",
+      "evidencia": "ManejadorExcepcionesGlobalTest.java:96-130 (409, codigo FRANJA_NO_DISPONIBLE, alternativasDisponibles) PASO + ConsultarDisponibilidadUseCaseTest.java:99-120 (buscarAlternativas acotado) PASO + escenario Cucumber 'hasta 3 franjas alternativas' (reserva-cita.feature:48-56) PASA."
+    },
+    {
+      "id": "RF-008",
+      "fuente": "spec.md - RF-008 (disponibilidad 24/7 para recibir reservas)",
+      "status": "cumple",
+      "evidencia": "Evaluado como disponibilidad tecnica/readiness verificable en el repo, no como SLA productivo 24/7 (ese requeriria monitoreo externo continuo, fuera del alcance del codigo -- documentado explicitamente en docs/quality/rf-008-disponibilidad.md). ActuatorHealthTest.java:39-51, metodo rf008_healthEndpoint_respondeUp_conBaseDeDatosOperativa, PASA en esta corrida: arranca el contexto Spring completo con perfil 'test', se conecta a Postgres real via Testcontainers, y GET /actuator/health responde 200 con status=UP y components.db.status=UP. La parte no verificable por tests (CE-004, 99.9% de disponibilidad medido en produccion) queda reconocida explicitamente como fuera de alcance de esta suite, no como un incumplimiento."
+    },
+    {
+      "id": "RF-009",
+      "fuente": "spec.md - RF-009 (exclusion mutua ante solicitudes concurrentes sobre la misma franja)",
+      "status": "cumple",
+      "evidencia": "ReservaCitaConcurrenciaTest.java:34-59 PASA en esta corrida contra Postgres real: 2 hilos reales con ExecutorService + CyclicBarrier, exactamente 1 exito y 1 FranjaNoDisponibleException. Respaldado por el indice unico parcial de RF-004."
+    },
+    {
+      "id": "EDGE-medico-sin-franjas",
+      "fuente": "spec.md - Casos Limite - medico sin franjas disponibles en los proximos dias",
+      "status": "cumple",
+      "evidencia": "ConsultarDisponibilidadUseCaseTest.java:64-86 (dadoMedicoSinFranjasDisponibles_...) PASO: verifica lista vacia + mensaje de sugerencia con 'fecha' y 'medico'."
+    },
+    {
+      "id": "EDGE-abandono-reserva",
+      "fuente": "spec.md - Casos Limite - abandono del proceso a mitad de la reserva",
+      "status": "cumple",
+      "evidencia": "Evidencia estructural: EstadoCita.java solo define CONFIRMADA/CANCELADA (sin estado intermedio 'en proceso'); ReservarCitaUseCase.java solo persiste la Cita en el paso final tras franja.reservar(). Consistente con spec.md:86 (flujo atomico documentado como decision de diseno, sin estado intermedio que probar)."
+    },
+    {
+      "id": "EDGE-whatsapp-invalido",
+      "fuente": "spec.md - Casos Limite - numero de WhatsApp invalido/no registrado o servicio no disponible",
+      "status": "cumple",
+      "evidencia": "CitaTest.java:29-38 (notificacionWhatsAppEnviada inicia en false) + WhatsAppNotificacionClienteTest.java:74-84 (recuperarFalloNotificacion -> verify marcarNotificacionFallida) PASO + CitaRepositorioJpa.java:25-26,88-89 persiste el flag. Gap menor no bloqueante: no hay test dedicado a ProgramadorReintentoNotificacion (el @Scheduled de reintento en si mismo), solo al mecanismo de fallo/registro."
+    }
+  ],
+  "notas_arquitectura": [
+    "Violacion literal del principio I (Clean Architecture, constitution.md:49-50): application/usecase importa clases de Spring. Evidencia: ReservarCitaUseCase.java:3-4 (org.springframework.stereotype.Service, org.springframework.transaction.annotation.Transactional), ConsultarCitaUseCase.java:3, ConsultarDisponibilidadUseCase.java:3, ListarMedicosUseCase.java:3 (org.springframework.stereotype.Service). Patron comun en Spring pero desviacion literal de la regla 'no negociable' tal como esta redactada. No es un FR del spec.md, no cambia el veredicto de criteria[], pero debe registrarse como deuda tecnica segun la seccion Gobierno de la constitucion.",
+    "El MCP de Semgrep configurado en .mcp.json (uvx semgrep-mcp) esta deprecado; se uso el CLI como evidencia sustituta en ambas corridas de seguridad. Se recomienda migrar a 'semgrep mcp' segun mcp__semgrep__deprecation_notice.",
+    "El security-reviewer detecto que la variable de entorno SEMGREP_APP_TOKEN del sistema esta invalida/expirada (HTTP 401), lo que aborta la descarga de rulesets si no se fuerza el modo anonimo (env -u SEMGREP_APP_TOKEN). Riesgo: en una corrida futura sin ese workaround, el escaneo podria fallar silenciosamente y reportar '0 findings' que en realidad serian '0 configs cargados'. Se recomienda limpiar o renovar ese token en el entorno."
+  ]
+}

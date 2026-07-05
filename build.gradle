@@ -1,0 +1,203 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.1.0'
+    id 'org.openapi.generator' version '7.7.0'
+    id 'jacoco'
+}
+
+group = 'org.ups'
+version = '0.0.1-SNAPSHOT'
+description = 'citasalud-service'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+// El BOM de Spring Boot 4.1.0 fuerza Groovy 5.0.6, pero rest-assured 5.5.1 usa
+// APIs internas de Groovy (HTTPBuilder) incompatibles con Groovy 5 (NullPointerException
+// en ClosureMetaClass al hacer peticiones HTTP). Se fija la versión con la que
+// rest-assured fue probado.
+configurations.all {
+    resolutionStrategy {
+        force 'org.apache.groovy:groovy:4.0.22',
+              'org.apache.groovy:groovy-xml:4.0.22',
+              'org.apache.groovy:groovy-json:4.0.22'
+    }
+}
+
+dependencies {
+    // BOM — gestión de versiones nativa de Gradle para todas las configuraciones
+    def bom = 'org.springframework.boot:spring-boot-dependencies:4.1.0'
+    implementation platform(bom)
+    testImplementation platform(bom)
+    annotationProcessor platform(bom)
+    testAnnotationProcessor platform(bom)
+    compileOnly platform(bom)
+
+    // Web & JPA
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    // Spring Retry (no está en el BOM de SB 4.x — versión explícita)
+    implementation 'org.springframework.retry:spring-retry:2.0.11'
+    // AOP — spring-boot-starter-aop no existe en SB 4.x; usar dependencias directas
+    implementation 'org.springframework:spring-aspects'
+    implementation 'org.aspectj:aspectjweaver'
+
+    // Base de datos
+    runtimeOnly 'org.postgresql:postgresql'
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
+
+    // Anotaciones OpenAPI/Swagger (requeridas por código generado)
+    implementation 'io.swagger.core.v3:swagger-annotations-jakarta:2.2.22'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.6.0'
+
+    // Lombok
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+
+    // ── Dependencias de prueba ─────────────────────────────────────────────
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
+    // TestContainers — forzamos 1.19.8 porque TC 2.x eliminó PostgreSQLContainer y junit-jupiter
+    testImplementation 'org.testcontainers:testcontainers:1.19.8'
+    testImplementation 'org.testcontainers:postgresql:1.19.8'
+    testImplementation 'org.testcontainers:junit-jupiter:1.19.8'
+
+    // Cucumber (BDD)
+    testImplementation 'io.cucumber:cucumber-java:7.18.1'
+    testImplementation 'io.cucumber:cucumber-spring:7.18.1'
+    testImplementation 'io.cucumber:cucumber-junit-platform-engine:7.18.1'
+    testImplementation 'org.junit.platform:junit-platform-suite'
+
+    // WireMock
+    testImplementation 'org.wiremock:wiremock-standalone:3.9.1'
+
+    // RestAssured (no está en el BOM de SB 4.x)
+    testImplementation 'io.rest-assured:rest-assured:5.5.1'
+
+    // Lombok test
+    testCompileOnly 'org.projectlombok:lombok'
+    testAnnotationProcessor 'org.projectlombok:lombok'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Compilar a bytecode Java 21 — JaCoCo 0.8.13 no soporta class file major version 70 (Java 26)
+compileJava {
+    options.release = 21
+}
+compileTestJava {
+    options.release = 21
+}
+
+// ── OpenAPI Generator ──────────────────────────────────────────────────────
+openApiGenerate {
+    generatorName = "spring"
+    inputSpec = "${projectDir}/src/main/resources/openapi/citas-api.yml"
+    outputDir = "${layout.buildDirectory.get()}/generated/openapi"
+    apiPackage = "org.ups.citasalud.interfaces.rest.api"
+    modelPackage = "org.ups.citasalud.interfaces.rest.dto"
+    configOptions = [
+        interfaceOnly      : "true",
+        useSpringBoot3     : "true",
+        generateApiTests   : "false",
+        generateModelTests : "false",
+        useTags            : "true",
+        openApiNullable    : "false",
+        dateLibrary        : "java8"
+    ]
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir "${layout.buildDirectory.get()}/generated/openapi/src/main/java"
+        }
+    }
+}
+
+compileJava.dependsOn tasks.openApiGenerate
+
+// ── JaCoCo ────────────────────────────────────────────────────────────────
+jacoco {
+    toolVersion = "0.8.13"
+}
+
+// Código generado/boilerplate excluido de la medición de cobertura: DTOs y APIs generados por
+// openapi-generator, configuración de infraestructura, la clase de arranque de Spring Boot, y
+// entidades JPA (getters/setters puros). Se aplica tanto al reporte como a la verificación del
+// gate para que ambos midan exactamente el mismo conjunto de clases (antes solo se excluía en
+// el reporte, así que el gate real de jacocoTestCoverageVerification evaluaba TODAS las clases,
+// arrastrando el ratio muy por debajo de lo que mostraba el reporte visible).
+def exclusionesCobertura = [
+    'org/ups/citasalud/interfaces/rest/dto/**',
+    'org/ups/citasalud/interfaces/rest/api/**',
+    'org/ups/citasalud/infrastructure/config/**',
+    '**/CitasaludServiceApplication*',
+    'org/ups/citasalud/infrastructure/persistence/entity/**'
+]
+
+jacocoTestReport {
+    dependsOn test
+    reports {
+        xml.required = true
+        html.required = true
+    }
+    afterEvaluate {
+        classDirectories.setFrom(files(classDirectories.files.collect {
+            fileTree(dir: it, exclude: exclusionesCobertura)
+        }))
+    }
+}
+
+jacocoTestCoverageVerification {
+    dependsOn jacocoTestReport
+    afterEvaluate {
+        classDirectories.setFrom(files(classDirectories.files.collect {
+            fileTree(dir: it, exclude: exclusionesCobertura)
+        }))
+    }
+    violationRules {
+        rule {
+            limit {
+                counter = 'INSTRUCTION'
+                value = 'COVEREDRATIO'
+                minimum = 0.80
+            }
+        }
+        rule {
+            element = 'CLASS'
+            limit {
+                counter = 'INSTRUCTION'
+                value = 'COVEREDRATIO'
+                minimum = 0.80
+            }
+            excludes = [
+                'org.ups.citasalud.interfaces.rest.dto.*',
+                'org.ups.citasalud.interfaces.rest.api.*',
+                'org.ups.citasalud.infrastructure.config.*',
+                'org.ups.citasalud.CitasaludServiceApplication',
+                'org.ups.citasalud.infrastructure.persistence.entity.*'
+            ]
+        }
+    }
+}
+
+check.dependsOn jacocoTestCoverageVerification
+
+tasks.named('test') {
+    useJUnitPlatform()
+    jacoco {
+        includes = ['org/ups/citasalud/**']
+    }
+    finalizedBy jacocoTestReport
+}
